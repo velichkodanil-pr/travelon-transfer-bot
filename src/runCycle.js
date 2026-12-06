@@ -10,6 +10,7 @@ import { runBulgaria } from './bulgaria.js';
 import { runBusWarn } from './busWarn.js';
 import { runInsuranceDoc } from './insuranceRuby.js';
 import { reportEnabled, upsertRows, upsertBusWarnRows, writeBotStatus } from './report.js';
+import { trackOutages } from './outage.js';
 
 const RECHECK_MS = 1500;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -334,6 +335,9 @@ export async function runCycle({ makeClient = () => new TravelonClient(), bgDeps
       log.warn('Report update failed (continuing): ' + e.message);
     }
   }
+
+  // Problems that last a day reach a person (06.12.2026: Itravel was down 16 days unnoticed).
+  if (!config.dryRun) await trackOutages({ ...summary, bulgaria: bg });
 
   return { ...summary, bulgaria: bg };
 }

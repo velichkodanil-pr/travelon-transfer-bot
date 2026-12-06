@@ -261,6 +261,17 @@ export const config = {
 
   // --- data / debug ---
   dataDir: process.env.DATA_DIR || './data',
+  // Long-outage alert (src/outage.js, 06.12.2026): a problem seen in every cycle for
+  // OUTAGE_ALERT_HOURS goes to Telegram once per Kyiv day. ALERT_TG_* are separate from
+  // TELEGRAM_* on purpose: TELEGRAM_* would send the whole cycle summary every hour.
+  // On Railway they reference the manager bot (Bot-сад, «⚠️ Помилки й технічне» = 196).
+  outage: {
+    token: process.env.ALERT_TG_TOKEN || '',
+    chatId: process.env.ALERT_TG_CHAT_ID || '',
+    threadId: process.env.ALERT_TG_THREAD_ID || '',
+    afterHours: num(process.env.OUTAGE_ALERT_HOURS, 24),
+    mute: list(process.env.OUTAGE_MUTE, []),
+  },
   screenshotOnError: bool(process.env.SCREENSHOT_ON_ERROR, true),
 
   // --- telegram (optional) ---
