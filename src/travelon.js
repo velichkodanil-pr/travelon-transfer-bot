@@ -10,6 +10,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { config, sel, ALREADY_SENT_PATTERNS } from './config.js';
 import { log } from './logger.js';
+import { readJournal, compareRows, BundleIds, LIST_PAGE } from './journal.js';
 
 const COUNTRY_RE = config.targetCountries.map((c) => ({ name: c, re: new RegExp(c, 'i') }));
 
@@ -69,6 +70,9 @@ export class TravelonClient {
     this.browser = null;
     this.context = null;
     this.page = null;
+    this.listRows = null; // rows of the journal JSON; null = read the page
+    this.listPage = 1;
+    this.bundleIds = new BundleIds();
   }
 
   async init() {
@@ -317,12 +321,7 @@ export class TravelonClient {
     const seen = new Set();
     let prevFirst = null;
     for (let page = 1; page <= maxPages; page++) {
-      if (page > 1) {
-        await this.page
-          .goto(`${config.requestsUrl}?page=${page}`, { waitUntil: 'domcontentloaded' })
-          .catch(() => {});
-        await this.page.waitForTimeout(2000);
-      }
+      if (page > 1) await this.goToListPage(page);
       const rows = await this.scanRows();
       if (!rows.length) break;
       const firstId = (rows[0].text.match(/\b(\d{5})\b/) || [])[1] || null;
@@ -361,6 +360,55 @@ export class TravelonClient {
 
   // --- chat -----------------------------------------------------------------
 
+  // --- the orders journal: page or JSON (src/journal.js) ---------------------
+
+  // Cookies of the browser session, no page involved.
+  async journalJson(url) {
+    const r = await this.context.request.get(url, { headers: { Accept: 'application/json' }, timeout: 90000 });
+    return { status: r.status(), json: await r.json().catch(() => null) };
+  }
+
+  // Is the old list (its filter form) on the current page? Without it the account has the new journal.
+  async hasListForm() {
+    return (await this.page.locator(sel.requests.statusSelect).count().catch(() => 0)) > 0;
+  }
+
+  // The new journal is on: rows of the filter come from the JSON, scanRows() / goTo…Page() serve them page by page.
+  async useJournal(filters, label, max = 1000) {
+    if (!this.journalNoted) log.warn('[journal] no filter form on the list page (new journal version) — reading the journal JSON.');
+    this.journalNoted = true;
+    this.listRows = await readJournal((u) => this.journalJson(u), config.baseUrl, filters, { max });
+    this.listPage = 1;
+    log.info(`[journal] ${label}: ${this.listRows.length} row(s) from the JSON`);
+  }
+
+  // The old page is on: check its first page against the JSON, log one line. Never breaks the scan.
+  async shadowJournal(filters, label, { keep, rows } = {}) {
+    if (!config.journalShadow) return;
+    try {
+      const page = rows || (await this.scanRows());
+      const json = await readJournal((u) => this.journalJson(u), config.baseUrl, filters, { max: LIST_PAGE + 15 });
+      const r = compareRows(page, json, { keep });
+      log[r.same ? 'info' : 'warn'](`[journal] ${label}: ${r.text}`);
+    } catch (e) {
+      log.warn(`[journal] ${label}: JSON not compared — ${e.message}`);
+    }
+  }
+
+  // A page with the chat drawer. It is part of the site's layout; the list page is the usual one, the booking's own page
+  // the reserve (in case the new journal comes without it).
+  async openChatPage(id) {
+    const ready = () =>
+      this.page.evaluate(() => !!(window.EventBus && typeof window.EventBus.emit === 'function')).catch(() => false);
+    if (/\/book\/bundle\/index/.test(this.page.url()) && (await ready())) return;
+    await this.page.goto(config.requestsUrl, { waitUntil: 'domcontentloaded' });
+    await this.page.waitForTimeout(1200);
+    if (await ready()) return;
+    log.warn(`${id}: no chat on the list page — opening it from the booking page.`);
+    await this.page.goto(this.editUrl(id), { waitUntil: 'domcontentloaded' });
+    await this.page.waitForTimeout(1500);
+  }
+
   rowLocatorById(id) {
     return this.page.locator(sel.requests.resultRows).filter({ hasText: id }).first();
   }
@@ -378,16 +426,7 @@ export class TravelonClient {
     // we must return to the list before opening; otherwise the composer never
     // renders and sendChatMessage throws "composer fields not found". (This — not
     // the CSS selectors — was the real cause of the Bulgaria failures.)
-    const onList = async () =>
-      /\/book\/bundle\/index/.test(this.page.url()) &&
-      (await this.page
-        .evaluate(() => !!(window.EventBus && typeof window.EventBus.emit === 'function'))
-        .catch(() => false));
-
-    if (!(await onList())) {
-      await this.page.goto(config.requestsUrl, { waitUntil: 'domcontentloaded' });
-      await this.page.waitForTimeout(1200);
-    }
+    await this.openChatPage(id);
 
     // Close any previous chat drawer first (it would shadow this booking's id).
     if (await this.chatPanelVisible()) {
@@ -407,7 +446,7 @@ export class TravelonClient {
           return true;
         }
         return false;
-      }, Number(id))
+      }, Number(this.bundleIds.of(id)))
       .catch(() => false);
 
     // Fallback: click the row's chat link if the event bus was unavailable.
@@ -423,7 +462,7 @@ export class TravelonClient {
     // textarea so the caller can compose immediately. (The drawer header is
     // "Оповіщення по заявці <id>" since the UI went Ukrainian; "request <id>" kept.)
     await this.page
-      .getByText(new RegExp(`(?:request|заявці|заявке)\\s*${id}`, 'i'))
+      .getByText(new RegExp(`(?:request|заявці|заявке)\\s*(?:${id}|${this.bundleIds.of(id)})`, 'i'))
       .first()
       .waitFor({ timeout: 8000 })
       .catch(() => {});
@@ -467,7 +506,7 @@ export class TravelonClient {
         } catch (e) {
           return { error: String(e) };
         }
-      }, Number(id))
+      }, Number(this.bundleIds.of(id)))
       .catch((e) => ({ error: String(e) }));
     if (!res || res.error) {
       log.warn(`[chat] ${id}: chat feed unreadable (${res && res.error}) — falling back to the drawer.`);
@@ -575,7 +614,7 @@ export class TravelonClient {
             return { ok: false, status: 0, error: String(e) };
           }
         },
-        { bundleId, message, forAdmin, deptId, typeId }
+        { bundleId: this.bundleIds.of(bundleId), message, forAdmin, deptId, typeId }
       )
       .catch((e) => ({ ok: false, status: 0, error: String(e) }));
   }
@@ -819,8 +858,15 @@ export class TravelonClient {
   // irrelevant — we filter CHECK-IN client-side). The filter is a POST form whose
   // state persists in the session, so subsequent ?page=N GETs stay filtered.
   async applyBulgariaSupplierFilter(partnerId, statusIds) {
+    this.listRows = null;
     await this.page.goto(config.requestsUrl, { waitUntil: 'domcontentloaded' });
     await this.page.waitForTimeout(1500);
+    const filters = { partner_id: partnerId, status_ids: statusIds };
+    const label = `partner ${partnerId || 'any'}, any dates`;
+    if (!(await this.hasListForm())) {
+      await this.useJournal(filters, label);
+      return;
+    }
     // Submit the POST filter form and WAIT for the resulting navigation, so the
     // next scanRows() reads the FILTERED list (not the pre-submit page).
     await Promise.all([
@@ -859,13 +905,21 @@ export class TravelonClient {
       ),
     ]);
     await this.page.waitForTimeout(2500);
+    await this.shadowJournal(filters, label);
   }
 
   // Bus-warning filter: like applyBulgariaSupplierFilter but restrict CHECK-IN to
   // `checkinFrom` (DD.MM.YYYY) onwards, so only upcoming trips come back.
   async applyBusFilter(partnerId, statusIds, checkinFrom) {
+    this.listRows = null;
     await this.page.goto(config.requestsUrl, { waitUntil: 'domcontentloaded' });
     await this.page.waitForTimeout(1500);
+    const filters = { partner_id: partnerId, status_ids: statusIds, from_entry: checkinFrom };
+    const label = `partner ${partnerId || 'any'}, check-in >= ${checkinFrom}`;
+    if (!(await this.hasListForm())) {
+      await this.useJournal(filters, label);
+      return;
+    }
     await Promise.all([
       this.page
         .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 20000 })
@@ -899,10 +953,23 @@ export class TravelonClient {
       ),
     ]);
     await this.page.waitForTimeout(2500);
+    await this.shadowJournal(filters, label);
+  }
+
+  // Page N of the applied filter (the filter lives in the server session, or in listRows for the JSON).
+  async goToListPage(n) {
+    if (this.listRows) {
+      this.listPage = n;
+      return;
+    }
+    await this.page.goto(`${config.requestsUrl}?page=${n}`, { waitUntil: 'domcontentloaded' }).catch(() => {});
+    await this.page.waitForTimeout(2000);
   }
 
   async scanRows() {
-    return await this.page
+    if (this.listRows)
+      return this.bundleIds.learn(this.listRows.slice((this.listPage - 1) * LIST_PAGE, this.listPage * LIST_PAGE));
+    const rows = await this.page
       .locator(sel.requests.resultRows)
       .evaluateAll((trs) =>
         trs.map((tr) => {
@@ -944,10 +1011,12 @@ export class TravelonClient {
             : document.querySelector('.provider_info_line')
               ? ''
               : null;
-          return { text, status, checkin, bookingDate, departure, transfer };
+          const bid = tr.querySelector('input[name="bundle_ids[]"]');
+          return { text, status, checkin, bookingDate, departure, transfer, ...(bid ? { bundleId: bid.value } : {}) };
         })
       )
       .catch(() => []);
+    return this.bundleIds.learn(rows);
   }
 
   async goToNextPage() {

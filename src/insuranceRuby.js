@@ -102,10 +102,7 @@ export async function runInsuranceDoc(travelon) {
   for (let page = 1; page <= cfg.maxListPages; page++) {
     if (stopRequested()) break;
     if (page > 1) {
-      await travelon.page
-        .goto(`${config.requestsUrl}?page=${page}`, { waitUntil: 'domcontentloaded' })
-        .catch(() => {});
-      await travelon.page.waitForTimeout(2000);
+      await travelon.goToListPage(page);
     }
     const rows = await travelon.scanRows();
     if (!rows.length) break;

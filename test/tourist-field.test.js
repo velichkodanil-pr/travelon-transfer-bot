@@ -54,6 +54,7 @@ function fakeTravelon({ rows = {}, edit = {}, feed = {} } = {}) {
     edit,
     feed,
     page: { async goto() { pageNo += 1; }, async waitForTimeout() {} },
+    async goToListPage() { pageNo += 1; },
     async applyBusFilter(partnerId) { list = rows[partnerId] || []; pageNo = 1; },
     async applyBulgariaSupplierFilter(partnerId) { list = rows[partnerId] || []; pageNo = 1; },
     async scanRows() { return pageNo === 1 ? list : []; },

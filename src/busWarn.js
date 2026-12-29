@@ -66,10 +66,7 @@ export async function runBusWarn(travelon) {
     let prevFirst = null;
     for (let page = 1; page <= config.busWarn.maxListPages; page++) {
       if (page > 1) {
-        await travelon.page
-          .goto(`${config.requestsUrl}?page=${page}`, { waitUntil: 'domcontentloaded' })
-          .catch(() => {});
-        await travelon.page.waitForTimeout(2000);
+        await travelon.goToListPage(page);
       }
       const rows = await travelon.scanRows();
       if (!rows.length) break;

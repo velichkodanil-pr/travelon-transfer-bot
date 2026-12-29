@@ -61,6 +61,9 @@ function fakeTravelon({ rows = {}, comments = {}, chats = {}, onOpenChat } = {})
       },
       async waitForTimeout() {},
     },
+    async goToListPage() {
+      pageNo += 1;
+    },
     async applyBusFilter(partnerId, statusIds, from) {
       calls.filters.push({ partnerId, from });
       list = rows[partnerId] || [];

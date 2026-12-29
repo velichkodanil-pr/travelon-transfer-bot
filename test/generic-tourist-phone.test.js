@@ -74,6 +74,7 @@ test('listUpcomingMatching carries the bus carrier of each row', async () => {
   const fake = {
     async applyBusFilter() { pageNo = 1; },
     page: { async goto() { pageNo += 1; }, async waitForTimeout() {} },
+    async goToListPage() { pageNo += 1; },
     async scanRows() { return pageNo === 1 ? rows : []; },
   };
   const out = await TravelonClient.prototype.listUpcomingMatching.call(fake, {

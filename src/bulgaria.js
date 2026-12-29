@@ -290,10 +290,7 @@ export async function runBulgaria(
     let supCount = 0;
     for (let page = 1; page <= config.bulgaria.maxListPages; page++) {
       if (page > 1) {
-        await travelon.page
-          .goto(`${config.requestsUrl}?page=${page}`, { waitUntil: 'domcontentloaded' })
-          .catch(() => {});
-        await travelon.page.waitForTimeout(2000);
+        await travelon.goToListPage(page);
       }
       const rows = await travelon.scanRows();
       const ids = rows.map((r) => (r.text.match(/\b(\d{5})\b/) || [])[1]).filter(Boolean);

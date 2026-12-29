@@ -63,6 +63,7 @@ function fastTravelon({ rows = [], comments = {}, feed = {}, panel = {} } = {}) 
   return {
     calls,
     page: { async goto() { pageNo += 1; }, async waitForTimeout() {} },
+    async goToListPage() { pageNo += 1; },
     async applyBusFilter() { pageNo = 1; },
     async applyBulgariaSupplierFilter() { pageNo = 1; },
     async scanRows() { return pageNo === 1 ? rows : []; },
