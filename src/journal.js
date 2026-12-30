@@ -85,7 +85,7 @@ export function orderRow(o) {
     bookingDate: created,
     checkin: siteDate(o.from_date),
     departure: firstDate(o.transport_depart_line),
-    departureRaw: o.transport_depart_line === undefined ? 'no field' : JSON.stringify(o.transport_depart_line),
+    departureRaw: o.transport_depart_line === undefined ? `no field; has ${Object.keys(o).filter((k) => /depart|transport|flight|line|charter|_date/i.test(k)).join(' ')}` : JSON.stringify(o.transport_depart_line),
     transfer,
     country: [o.state_name, o.resort_name].filter(Boolean).join(' '),
     agent: String(o.company_name || '').replace(/\s+/g, ' ').trim(),
