@@ -10,7 +10,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { config, sel, ALREADY_SENT_PATTERNS } from './config.js';
 import { log } from './logger.js';
-import { readJournal, compareRows, BundleIds, LIST_PAGE } from './journal.js';
+import { readJournal, compareRows, BundleIds, LIST_PAGE, range } from './journal.js';
 
 const COUNTRY_RE = config.targetCountries.map((c) => ({ name: c, re: new RegExp(c, 'i') }));
 
@@ -915,6 +915,10 @@ export class TravelonClient {
     await this.page.goto(config.requestsUrl, { waitUntil: 'domcontentloaded' });
     await this.page.waitForTimeout(1500);
     const filters = { partner_id: partnerId, status_ids: statusIds, from_entry: checkinFrom };
+    // The old page ignores a range with one end only and lists the supplier's whole history (30.12.2026: the bot paged
+    // through it every hour), so a supplier's list gets both ends, as the JSON does. The scan without a supplier stays
+    // as it was: it has always read the newest orders whatever their check-in, and its callers filter the dates.
+    const checkinTo = partnerId ? range({ from_entry: checkinFrom }).to_entry || '' : '';
     const label = `partner ${partnerId || 'any'}, check-in >= ${checkinFrom}`;
     if (!(await this.hasListForm())) {
       await this.useJournal(filters, label);
@@ -925,7 +929,7 @@ export class TravelonClient {
         .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 20000 })
         .catch(() => {}),
       this.page.evaluate(
-        ({ partnerId, statusIds, checkinFrom }) => {
+        ({ partnerId, statusIds, checkinFrom, checkinTo }) => {
           const form =
             document.querySelector('form[action="/book/bundle/index"]') ||
             document.querySelector('form');
@@ -947,9 +951,11 @@ export class TravelonClient {
               if (el) el.value = '';
             }
           );
+          const te = form.querySelector('[name="filter[to_entry]"]');
+          if (te) te.value = checkinTo;
           form.submit();
         },
-        { partnerId, statusIds, checkinFrom }
+        { partnerId, statusIds, checkinFrom, checkinTo }
       ),
     ]);
     await this.page.waitForTimeout(2500);

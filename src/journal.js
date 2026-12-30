@@ -24,6 +24,21 @@ export function siteDate(iso) {
   return m ? `${m[3]}.${m[2]}.${m[1]}${m[4] ? ` ${m[4]}` : ''}` : '';
 }
 
+const MONTHS = ['січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'лип', 'сер', 'вер', 'жов', 'лис', 'гру'];
+
+// The first date of a line in whatever form the account's language gives it («↑ 06.06.2027 06:00 - 15:00», 2027-06-06,
+// 06/06/2027, «6 червня 2027») -> DD.MM.YYYY, '' = none.
+export function firstDate(line) {
+  const s = String(line || '');
+  let m = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}.${m[2]}.${m[1]}`;
+  m = s.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
+  if (m) return `${pad(m[1])}.${pad(m[2])}.${m[3]}`;
+  m = s.toLowerCase().match(/(\d{1,2})\s+([а-яіїєґ]{3})[а-яіїєґ]*\.?,?\s+(\d{4})/);
+  const i = m ? MONTHS.indexOf(m[2]) : -1;
+  return i >= 0 ? `${pad(m[1])}.${pad(i + 1)}.${m[3]}` : '';
+}
+
 // DD.MM.YYYY shifted by days.
 export function shiftDmy(dmy, days) {
   const m = String(dmy || '').match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
@@ -43,7 +58,8 @@ export function range(filters) {
 }
 
 export function journalQuery(filters, page = 1) {
-  const q = new URLSearchParams([['columns[]', 'id'], ['columns[]', 'providers'], ['page', String(page)]]);
+  const q = new URLSearchParams([['columns[]', 'id'], ['columns[]', 'providers'], ['columns[]', 'flights'],
+    ['columns[]', 'transport_info'], ['page', String(page)]]);
   for (const [k, v] of Object.entries(range(filters))) {
     if (Array.isArray(v)) v.forEach((x) => q.append(`filter[${k}][]`, String(x)));
     else if (v !== '' && v !== undefined && v !== null) q.append(`filter[${k}]`, String(v));
@@ -68,7 +84,8 @@ export function orderRow(o) {
     statusName: o.status_name || '',
     bookingDate: created,
     checkin: siteDate(o.from_date),
-    departure: (String(o.transport_depart_line || '').match(/\d{2}\.\d{2}\.\d{4}/) || [''])[0],
+    departure: firstDate(o.transport_depart_line),
+    departureRaw: o.transport_depart_line === undefined ? 'no field' : JSON.stringify(o.transport_depart_line),
     transfer,
     country: [o.state_name, o.resort_name].filter(Boolean).join(' '),
     agent: String(o.company_name || '').replace(/\s+/g, ' ').trim(),
@@ -141,7 +158,9 @@ export function compareRows(pageRows, jsonRows, { keep = () => true } = {}) {
     if (!j) continue;
     for (const [k, f] of Object.entries(fields)) {
       if (r[k] === undefined || r[k] === null || j[k] === undefined) continue;
-      if (f(r[k]) !== f(j[k])) diff.push(`${id}.${k}: ${f(r[k]) || '—'}≠${f(j[k]) || '—'}`);
+      // The page shows a departure only with its hours, and no check-in without a hotel: the JSON may know more.
+      if (!f(r[k]) && (k === 'departure' || k === 'checkin')) continue;
+      if (f(r[k]) !== f(j[k])) diff.push(`${id}.${k}: ${f(r[k]) || '—'}≠${f(j[k]) || '—'}${k === 'departure' ? ` (${j.departureRaw})` : ''}`);
     }
   }
   const same = !missing.length && !extra.length && !diff.length;

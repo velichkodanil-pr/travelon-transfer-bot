@@ -2,7 +2,7 @@
 // must read the JSON — and open the chat by the internal id, not by the booking number.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { range, siteDate, shiftDmy, journalQuery, orderRow, readJournal, journalOptions, compareRows, BundleIds } from '../src/journal.js';
+import { firstDate, range, siteDate, shiftDmy, journalQuery, orderRow, readJournal, journalOptions, compareRows, BundleIds } from '../src/journal.js';
 
 const order = (number, over = {}) => ({
   id: number + 40, reservation: number, created_at: '2026-12-29T18:12:48.953+02:00', from_date: '2027-06-07', to_date: '2027-06-16',
@@ -24,6 +24,12 @@ test('dates: the site time as it is, shifts over the year end', () => {
   assert.equal(siteDate('2027-06-07'), '07.06.2027');
   assert.equal(siteDate(null), '');
   assert.equal(shiftDmy('01.01.2027', -2), '30.12.2026');
+});
+
+test('departure date in any form the account language gives', () => {
+  for (const s of ['↑ 06.06.2027 06:00 - 15:00', '↑ 2027-06-06 06:00', '06/06/2027', '↑ 6 червня 2027 06:00', '6 чер. 2027'])
+    assert.equal(firstDate(s), '06.06.2027', s);
+  for (const s of [null, undefined, '', '↑ 06:00 - 15:00']) assert.equal(firstDate(s), '');
 });
 
 test('a range with one end is completed: the site ignores it otherwise', () => {
