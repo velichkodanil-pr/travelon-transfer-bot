@@ -84,8 +84,11 @@ export function orderRow(o) {
     statusName: o.status_name || '',
     bookingDate: created,
     checkin: siteDate(o.from_date),
-    departure: firstDate(o.transport_depart_line),
-    departureRaw: o.transport_depart_line === undefined ? `no field; has ${Object.keys(o).filter((k) => /depart|transport|flight|line|charter|_date/i.test(k)).join(' ')}` : JSON.stringify(o.transport_depart_line),
+    departure: o.transport_depart_line === undefined ? undefined : firstDate(o.transport_depart_line),
+    // The bots' account gets no transport fields at all (30.12.2026). A bus leaves the day before the check-in, so that day
+    // stands in for the departure where the rule is «do not touch a booking on the day it leaves».
+    departureGuess: o.transport_depart_line === undefined ? shiftDmy(siteDate(o.from_date), -1) : '',
+    departureRaw: o.transport_depart_line === undefined ? 'no field' : JSON.stringify(o.transport_depart_line),
     transfer,
     country: [o.state_name, o.resort_name].filter(Boolean).join(' '),
     agent: String(o.company_name || '').replace(/\s+/g, ' ').trim(),

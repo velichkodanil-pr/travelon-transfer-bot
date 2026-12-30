@@ -130,7 +130,7 @@ function parseBulgariaRow(row, supplier, checkinFrom) {
   const ci = ddmmyyyyToISO(row.checkin);
   if (!ci || ci < checkinFrom) return null;
   // Не чіпаємо заявку, якщо день ВИЇЗДУ (початок туру) = сьогодні або вже минув.
-  const dep = ddmmyyyyToISO(row.departure);
+  const dep = ddmmyyyyToISO(row.departure || row.departureGuess);
   if (dep && dep <= checkinCutoffISO(config.tz, 0)) return null;
   // E.Line bookings need their Eline reference (to update the portal); others don't.
   let elineNum = null;

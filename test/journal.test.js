@@ -62,6 +62,16 @@ test('row: the number and the creation date lead, the modules read as on the pag
   assert.equal(orderRow(order(1, { providers: [] })).transfer, '');
 });
 
+test('an account without the transport fields: the day before the check-in stands in, nothing to compare', () => {
+  const o = order(76614);
+  delete o.transport_depart_line;
+  const r = orderRow(o);
+  assert.equal(r.departure, undefined);
+  assert.equal(r.departureGuess, '06.06.2027');
+  assert.equal(orderRow(order(76614)).departureGuess, '');
+  assert.equal(compareRows([{ ...orderRow(order(76614)) }], [r]).same, true);
+});
+
 test('all the pages in order, child bookings after the parent, the cap', async () => {
   const pages = [[order(70001, { children: [order(70009)] }), order(70002)], [order(70003), order(70004)], [order(70005)]];
   const numbers = (rows) => rows.map((r) => r.text.slice(0, 5));
